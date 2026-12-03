@@ -1505,12 +1505,31 @@
       return count;
     }
 
+    function getProposalYear(p) {
+      const tglMasuk = String(p.tglMasuk || "").trim();
+      if (/^\d{4}/.test(tglMasuk)) return tglMasuk.slice(0, 4);
+
+      const tglSurat = String(p.tglSurat || "").trim();
+      if (/^\d{4}/.test(tglSurat)) return tglSurat.slice(0, 4);
+
+      const regMatch = String(p.noReg || "").match(/(\d{4})/);
+      return regMatch ? regMatch[1] : "";
+    }
+
+    function getYearProposals() {
+      const activeYear = String(state.settings.tahunAnggaran || "").trim();
+      if (!/^\d{4}$/.test(activeYear)) {
+        return state.proposals;
+      }
+      return state.proposals.filter((p) => getProposalYear(p) === activeYear);
+    }
+
     function getFilteredProposals() {
       const search = (document.getElementById("searchInput").value || "").trim().toLowerCase();
       const docFilter = document.getElementById("filterDocs").value;
       const statusFilter = document.getElementById("filterStatus").value;
 
-      return state.proposals.filter((p) => {
+      return getYearProposals().filter((p) => {
         if (state.categoryFilter !== "ALL" && p.kategori !== state.categoryFilter) {
           return false;
         }
@@ -1554,7 +1573,7 @@
     }
 
     function renderSummaryCards() {
-      const list = state.proposals;
+      const list = getYearProposals();
       const total = list.length;
       const countRumah = list.filter((p) => p.kategori === "Rumah Ibadah").length;
       const countOrmas = list.filter((p) => p.kategori === "Organisasi Keagamaan").length;
@@ -1588,7 +1607,7 @@
 
     function renderProposalsTable() {
       const filtered = getFilteredProposals();
-      const totalAll = state.proposals.length;
+      const totalAll = getYearProposals().length;
       document.getElementById("tableCounterText").textContent = `Menampilkan ${filtered.length} dari ${totalAll} proposal`;
 
       const tbody = document.getElementById("proposalsTableBody");
@@ -1689,7 +1708,7 @@
     }
 
     function renderStatsTab() {
-      const list = state.proposals;
+      const list = getYearProposals();
       const totalRabAll = list.reduce((sum, p) => sum + (Number(p.totalRab) || 0), 0);
 
       const categories = [
@@ -1843,9 +1862,13 @@
         document.getElementById("propCatatan").value = existing.catatanVerifikator || "";
         renderRabRows(Array.isArray(existing.rabItems) ? existing.rabItems : []);
       } else {
+        const activeYear = String(state.settings.tahunAnggaran || "").trim();
+        const defaultDate = /^\d{4}$/.test(activeYear) && !today.startsWith(activeYear)
+          ? `${activeYear}-01-01`
+          : today;
         document.getElementById("proposalModalTitle").textContent = "Input Proposal Bantuan Hibah Baru";
-        document.getElementById("propTglSurat").value = today;
-        document.getElementById("propTglMasuk").value = today;
+        document.getElementById("propTglSurat").value = defaultDate;
+        document.getElementById("propTglMasuk").value = defaultDate;
         document.getElementById("propStatus").value = "Menunggu Verifikasi";
         renderRabRows([{ uraian: "", nominal: "" }]);
       }
@@ -2712,12 +2735,13 @@
     }
 
     function printRecapReport() {
+      const yearRows = getYearProposals();
       let rows = getFilteredProposals();
-      if (!rows.length && state.proposals.length > 0) {
-        rows = state.proposals;
+      if (!rows.length && yearRows.length > 0) {
+        rows = yearRows;
       }
       if (!rows.length) {
-        showToast("Belum ada data proposal untuk dicetak.", "info");
+        showToast(`Belum ada data proposal untuk Tahun Anggaran ${state.settings.tahunAnggaran || "2026"}.`, "info");
         return;
       }
       const s = state.settings;
