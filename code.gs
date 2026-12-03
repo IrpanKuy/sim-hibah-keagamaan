@@ -12,7 +12,7 @@
  * 5. Salin Web App URL dan tempel ke konstanta `GAS_URL` di `index.html`.
  */
 
-const SPREADSHEET_ID = ""; // Kosongkan jika script terikat langsung (container-bound) ke Spreadsheet
+const SPREADSHEET_ID = "1TBGu_HMr5G3nvYUWOHLa4EYGkDmpJPbf_PsVYn84edI";
 const SHEETS = {
   PROPOSALS: "proposals",
   SETTINGS: "settings",
@@ -771,16 +771,11 @@ function restoreData_(dataPayload) {
 // ============================================================================
 
 function getSpreadsheet_() {
-  if (SPREADSHEET_ID && String(SPREADSHEET_ID).trim() !== "") {
-    return SpreadsheetApp.openById(String(SPREADSHEET_ID).trim());
+  const id = String(SPREADSHEET_ID || "").trim();
+  if (!id) {
+    throw new Error("SPREADSHEET_ID belum diisi pada code.gs.");
   }
-  const active = SpreadsheetApp.getActiveSpreadsheet();
-  if (!active) {
-    throw new Error(
-      "Spreadsheet tidak ditemukan. Gunakan Apps Script yang terhubung ke Google Sheets atau isi SPREADSHEET_ID."
-    );
-  }
-  return active;
+  return SpreadsheetApp.openById(id);
 }
 
 function ensureInitialized_() {
