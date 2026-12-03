@@ -16,7 +16,7 @@ const SPREADSHEET_ID = "1TBGu_HMr5G3nvYUWOHLa4EYGkDmpJPbf_PsVYn84edI";
 const SHEETS = {
   PROPOSALS: "proposals",
   SETTINGS: "settings",
-  ADMINS: "admins"
+  ADMINS: "admins",
 };
 
 const PROPOSAL_HEADERS = [
@@ -52,7 +52,7 @@ const PROPOSAL_HEADERS = [
   "nominalDisetujui",
   "catatanVerifikator",
   "createdAt",
-  "updatedAt"
+  "updatedAt",
 ];
 
 const TEXT_COLUMNS = [
@@ -66,7 +66,7 @@ const TEXT_COLUMNS = [
   "noKemenag",
   "noDomisili",
   "noWakaf",
-  "noSptjm"
+  "noSptjm",
 ];
 
 const TOKEN_TTL_SECONDS = 21600; // 6 jam
@@ -80,22 +80,62 @@ const TOKEN_TTL_SECONDS = 21600; // 6 jam
  * serta akun admin default apabila belum ada.
  */
 function setupDatabase() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    return setupDatabaseInternal_();
+  } finally {
+    try {
+      lock.releaseLock();
+    } catch (ignore) {}
+  }
+}
+
+function setupDatabaseInternal_() {
   const ss = getSpreadsheet_();
 
+  // Bersihkan sheet *_conflict* akibat eksekusi paralel sebelumnya (pindahkan data settings jika perlu)
+  const allSheets = ss.getSheets();
+  allSheets.forEach(function (sh) {
+    const name = sh.getName();
+    if (
+      name.indexOf("settings_conflict") === 0 &&
+      !ss.getSheetByName(SHEETS.SETTINGS)
+    ) {
+      sh.setName(SHEETS.SETTINGS);
+    }
+  });
+
   // 1. Sheet proposals
-  const propSheet = ensureSheetWithHeaders_(ss, SHEETS.PROPOSALS, PROPOSAL_HEADERS);
+  const propSheet = ensureSheetWithHeaders_(
+    ss,
+    SHEETS.PROPOSALS,
+    PROPOSAL_HEADERS,
+  );
   applyTextColumnFormats_(propSheet);
 
   // 2. Sheet settings
-  const settingsSheet = ensureSheetWithHeaders_(ss, SHEETS.SETTINGS, ["key", "value"]);
+  const settingsSheet = ensureSheetWithHeaders_(ss, SHEETS.SETTINGS, [
+    "key",
+    "value",
+  ]);
   if (settingsSheet.getLastRow() <= 1) {
     const defaultSettings = [
-      ["namaInstansi", "PEMERINTAH KABUPATEN / KOTA • BAGIAN KESEJAHTERAAN RAKYAT"],
+      [
+        "namaInstansi",
+        "PEMERINTAH KABUPATEN / KOTA • BAGIAN KESEJAHTERAAN RAKYAT",
+      ],
       ["tahunAnggaran", "2026"],
       ["namaKoordinator", "H. Ahmad Fauzi, S.Ag., M.Si."],
-      ["alamatKantor", "Jl. Merdeka No. 1, Komplek Perkantoran Pemda, Telp. (021) 555-0123"]
+      [
+        "alamatKantor",
+        "Jl. Merdeka No. 1, Komplek Perkantoran Pemda, Telp. (021) 555-0123",
+      ],
     ];
-    settingsSheet.getRange(2, 1, defaultSettings.length, 2).setNumberFormat("@").setValues(defaultSettings);
+    settingsSheet
+      .getRange(2, 1, defaultSettings.length, 2)
+      .setNumberFormat("@")
+      .setValues(defaultSettings);
   }
 
   // 3. Sheet admins
@@ -104,19 +144,38 @@ function setupDatabase() {
     "passwordHash",
     "namaLengkap",
     "role",
-    "createdAt"
+    "createdAt",
   ]);
   if (adminsSheet.getLastRow() <= 1) {
     const nowIso = new Date().toISOString();
     const defaultAdmin = [
-      ["admin", hashPassword_("admin123"), "Administrator Kesra", "admin", nowIso]
+      [
+        "admin",
+        hashPassword_("admin123"),
+        "Administrator Kesra",
+        "admin",
+        nowIso,
+      ],
     ];
-    adminsSheet.getRange(2, 1, 1, 5).setNumberFormat("@").setValues(defaultAdmin);
+    adminsSheet
+      .getRange(2, 1, 1, 5)
+      .setNumberFormat("@")
+      .setValues(defaultAdmin);
   }
+
+  // Hapus sisa tab *_conflict* yang tidak terpakai
+  ss.getSheets().forEach(function (sh) {
+    if (sh.getName().indexOf("_conflict") !== -1) {
+      ss.deleteSheet(sh);
+    }
+  });
+
+  SpreadsheetApp.flush();
 
   return {
     success: true,
-    message: "Database berhasil disiapkan (sheets: proposals, settings, admins)."
+    message:
+      "Database berhasil disiapkan (sheets: proposals, settings, admins).",
   };
 }
 
@@ -125,7 +184,7 @@ function setupDatabase() {
  * ke sheet `proposals`. Membersihkan data proposal lama terlebih dahulu.
  */
 function generateSeed() {
-  setupDatabase();
+  setupDatabaseInternal_();
   const ss = getSpreadsheet_();
   const sheet = ss.getSheetByName(SHEETS.PROPOSALS);
   const nowIso = new Date().toISOString();
@@ -166,14 +225,18 @@ function generateSeed() {
       rabItems: [
         { uraian: "Perbaikan Rangka Baja Ringan & Genteng", nominal: 35000000 },
         { uraian: "Pemasangan Plafon PVC & Lampu LED", nominal: 20000000 },
-        { uraian: "Pengadaan Sound System Indoor & Outdoor", nominal: 15000000 }
+        {
+          uraian: "Pengadaan Sound System Indoor & Outdoor",
+          nominal: 15000000,
+        },
       ],
       totalRab: 70000000,
       status: "Disetujui",
       nominalDisetujui: 70000000,
-      catatanVerifikator: "Seluruh 6 dokumen wajib lengkap dan telah diverifikasi faktual di lapangan.",
+      catatanVerifikator:
+        "Seluruh 6 dokumen wajib lengkap dan telah diverifikasi faktual di lapangan.",
       createdAt: nowIso,
-      updatedAt: nowIso
+      updatedAt: nowIso,
     },
     {
       id: "seed-hbh-2026-002",
@@ -184,7 +247,8 @@ function generateSeed() {
       namaPenerimaBerkas: "Siti Aminah, S.E",
       noHpKetua: "085298765432",
       namaLembaga: "Yayasan Dakwah & Pendidikan Islam Al-Hidayah",
-      peruntukan: "Pengadaan Sarana Prasarana Balai Dakwah & Kegiatan Sosial Keagamaan",
+      peruntukan:
+        "Pengadaan Sarana Prasarana Balai Dakwah & Kegiatan Sosial Keagamaan",
       alamatLembaga: "Jl. KH. Ahmad Dahlan No. 18, Kel. Harapan Baru",
       namaBank: "Bank Mandiri Syariah (BSI)",
       noRekening: "711223344556",
@@ -203,15 +267,22 @@ function generateSeed() {
       docSptjm: true,
       noSptjm: "SPTJM/028/I/2026",
       rabItems: [
-        { uraian: "Pengadaan Kursi Aula & Meja Rapat (100 Unit)", nominal: 30000000 },
-        { uraian: "Proyektor, Layar & Perlengkapan Multimedia Dakwah", nominal: 20000000 }
+        {
+          uraian: "Pengadaan Kursi Aula & Meja Rapat (100 Unit)",
+          nominal: 30000000,
+        },
+        {
+          uraian: "Proyektor, Layar & Perlengkapan Multimedia Dakwah",
+          nominal: 20000000,
+        },
       ],
       totalRab: 50000000,
       status: "Berkas Lengkap",
       nominalDisetujui: 0,
-      catatanVerifikator: "Berkas administratif lengkap 6/6, menunggu rapat pleno penetapan anggaran.",
+      catatanVerifikator:
+        "Berkas administratif lengkap 6/6, menunggu rapat pleno penetapan anggaran.",
       createdAt: nowIso,
-      updatedAt: nowIso
+      updatedAt: nowIso,
     },
     {
       id: "seed-hbh-2026-003",
@@ -222,7 +293,8 @@ function generateSeed() {
       namaPenerimaBerkas: "Budi Santoso, S.Sos",
       noHpKetua: "087811223344",
       namaLembaga: "TPQ Nurul Qur'an",
-      peruntukan: "Pengadaan Meja Ngaji, Buku Iqro/Al-Qur'an & Perbaikan Ruang Belajar",
+      peruntukan:
+        "Pengadaan Meja Ngaji, Buku Iqro/Al-Qur'an & Perbaikan Ruang Belajar",
       alamatLembaga: "Gg. Melati RT 04/RW 02, Kel. Mekarjaya",
       namaBank: "Bank BRI",
       noRekening: "034101009988502",
@@ -241,26 +313,31 @@ function generateSeed() {
       docSptjm: true,
       noSptjm: "SPTJM/004/II/2026",
       rabItems: [
-        { uraian: "Meja Belajar Santri Kayu Jati (50 Unit)", nominal: 17500000 },
-        { uraian: "Pengecatan & Keramik 2 Ruang Kelas TPQ", nominal: 12500000 }
+        {
+          uraian: "Meja Belajar Santri Kayu Jati (50 Unit)",
+          nominal: 17500000,
+        },
+        { uraian: "Pengecatan & Keramik 2 Ruang Kelas TPQ", nominal: 12500000 },
       ],
       totalRab: 30000000,
       status: "Perlu Perbaikan",
       nominalDisetujui: 0,
-      catatanVerifikator: "Mohon melampirkan fotokopi Sertifikat / Akta Ikrar Wakaf atau surat status pinjam pakai lahan.",
+      catatanVerifikator:
+        "Mohon melampirkan fotokopi Sertifikat / Akta Ikrar Wakaf atau surat status pinjam pakai lahan.",
       createdAt: nowIso,
-      updatedAt: nowIso
-    }
+      updatedAt: nowIso,
+    },
   ];
 
   const rows = seedProposals.map(proposalToRow_);
   sheet.getRange(2, 1, rows.length, PROPOSAL_HEADERS.length).setValues(rows);
   applyTextColumnFormats_(sheet);
+  SpreadsheetApp.flush();
 
   return {
     success: true,
     message: "Berhasil mengisi 3 data contoh ke sheet proposals.",
-    proposals: getProposals_()
+    proposals: getProposals_(),
   };
 }
 
@@ -277,7 +354,7 @@ function doGet(e) {
       return jsonResponse_({
         success: true,
         message: "SIM-HIBAH GAS API Ready",
-        timestamp: new Date().toISOString()
+        timestamp: new Date().toISOString(),
       });
     }
 
@@ -286,11 +363,14 @@ function doGet(e) {
       return jsonResponse_({
         success: true,
         proposals: getProposals_(),
-        settings: getSettings_()
+        settings: getSettings_(),
       });
     }
 
-    return jsonResponse_({ success: false, error: "Action GET tidak dikenali: " + action });
+    return jsonResponse_({
+      success: false,
+      error: "Action GET tidak dikenali: " + action,
+    });
   } catch (err) {
     return jsonResponse_({ success: false, error: err.message || String(err) });
   }
@@ -299,7 +379,8 @@ function doGet(e) {
 function doPost(e) {
   const lock = LockService.getScriptLock();
   try {
-    const rawBody = e && e.postData && e.postData.contents ? e.postData.contents : "{}";
+    const rawBody =
+      e && e.postData && e.postData.contents ? e.postData.contents : "{}";
     const body = JSON.parse(rawBody);
     const action = body.action || "";
     const token = body.token || "";
@@ -313,7 +394,11 @@ function doPost(e) {
     if (action === "verifyToken") {
       const user = verifyToken_(token);
       if (!user) {
-        return jsonResponse_({ success: false, valid: false, error: "Sesi berakhir atau tidak valid." });
+        return jsonResponse_({
+          success: false,
+          valid: false,
+          error: "Sesi berakhir atau tidak valid.",
+        });
       }
       return jsonResponse_({ success: true, valid: true, user: user });
     }
@@ -329,12 +414,12 @@ function doPost(e) {
       return jsonResponse_({
         success: false,
         code: 401,
-        error: "Akses ditolak. Silakan login sebagai Admin terlebih dahulu."
+        error: "Akses ditolak. Silakan login sebagai Admin terlebih dahulu.",
       });
     }
 
     lock.waitLock(10000);
-    ensureInitialized_();
+    setupDatabaseInternal_();
 
     if (action === "createProposal") {
       const created = createProposal_(body.proposal || {});
@@ -342,7 +427,7 @@ function doPost(e) {
         success: true,
         message: "Proposal berhasil ditambahkan (" + created.noReg + ").",
         proposal: created,
-        proposals: getProposals_()
+        proposals: getProposals_(),
       });
     }
 
@@ -352,7 +437,7 @@ function doPost(e) {
         success: true,
         message: "Data proposal berhasil diperbarui.",
         proposal: updated,
-        proposals: getProposals_()
+        proposals: getProposals_(),
       });
     }
 
@@ -361,13 +446,13 @@ function doPost(e) {
         body.id,
         body.status,
         body.nominalDisetujui,
-        body.catatanVerifikator
+        body.catatanVerifikator,
       );
       return jsonResponse_({
         success: true,
         message: "Status verifikasi berhasil diperbarui.",
         proposal: updated,
-        proposals: getProposals_()
+        proposals: getProposals_(),
       });
     }
 
@@ -376,7 +461,7 @@ function doPost(e) {
       return jsonResponse_({
         success: true,
         message: "Data proposal berhasil dihapus.",
-        proposals: getProposals_()
+        proposals: getProposals_(),
       });
     }
 
@@ -385,7 +470,7 @@ function doPost(e) {
       return jsonResponse_({
         success: true,
         message: "Pengaturan Kop Instansi berhasil disimpan.",
-        settings: savedSettings
+        settings: savedSettings,
       });
     }
 
@@ -395,7 +480,7 @@ function doPost(e) {
         success: true,
         message: "Database berhasil dipulihkan dari file JSON.",
         proposals: getProposals_(),
-        settings: getSettings_()
+        settings: getSettings_(),
       });
     }
 
@@ -405,7 +490,7 @@ function doPost(e) {
         success: true,
         message: "Data contoh berhasil di-reset ke 3 proposal awal.",
         proposals: result.proposals,
-        settings: getSettings_()
+        settings: getSettings_(),
       });
     }
 
@@ -414,11 +499,14 @@ function doPost(e) {
       return jsonResponse_({
         success: true,
         message: "Profil dan akun Admin berhasil diperbarui.",
-        user: updatedUser
+        user: updatedUser,
       });
     }
 
-    return jsonResponse_({ success: false, error: "Action POST tidak dikenali: " + action });
+    return jsonResponse_({
+      success: false,
+      error: "Action POST tidak dikenali: " + action,
+    });
   } catch (err) {
     return jsonResponse_({ success: false, error: err.message || String(err) });
   } finally {
@@ -454,23 +542,26 @@ function handleLogin_(username, password) {
     const rowName = String(rows[i][2] || "Administrator").trim();
     const rowRole = String(rows[i][3] || "admin").trim();
 
-    if (rowUser === cleanUser && (rowHash === inputHash || rowHash === cleanPass)) {
+    if (
+      rowUser === cleanUser &&
+      (rowHash === inputHash || rowHash === cleanPass)
+    ) {
       const token = Utilities.getUuid() + "-" + Date.now();
       const userObj = {
         username: rowUser,
         namaLengkap: rowName,
-        role: rowRole
+        role: rowRole,
       };
       CacheService.getScriptCache().put(
         "TOKEN_" + token,
         JSON.stringify(userObj),
-        TOKEN_TTL_SECONDS
+        TOKEN_TTL_SECONDS,
       );
       return {
         success: true,
         message: "Login Admin berhasil.",
         token: token,
-        user: userObj
+        user: userObj,
       };
     }
   }
@@ -480,7 +571,9 @@ function handleLogin_(username, password) {
 
 function verifyToken_(token) {
   if (!token) return null;
-  const cached = CacheService.getScriptCache().get("TOKEN_" + String(token).trim());
+  const cached = CacheService.getScriptCache().get(
+    "TOKEN_" + String(token).trim(),
+  );
   if (!cached) return null;
   try {
     return JSON.parse(cached);
@@ -541,7 +634,10 @@ function updateAdminProfile_(token, adminUser, body) {
 
   // Pastikan username baru tidak bentrok dengan akun lain
   for (let i = 0; i < rows.length; i++) {
-    if (i + 2 !== targetRowIdx && String(rows[i][0] || "").trim() === newUsername) {
+    if (
+      i + 2 !== targetRowIdx &&
+      String(rows[i][0] || "").trim() === newUsername
+    ) {
       throw new Error("Username tersebut sudah digunakan oleh akun lain.");
     }
   }
@@ -558,13 +654,13 @@ function updateAdminProfile_(token, adminUser, body) {
   const updatedUser = {
     username: newUsername,
     namaLengkap: newNamaLengkap,
-    role: roleVal
+    role: roleVal,
   };
 
   CacheService.getScriptCache().put(
     "TOKEN_" + String(token).trim(),
     JSON.stringify(updatedUser),
-    TOKEN_TTL_SECONDS
+    TOKEN_TTL_SECONDS,
   );
 
   return updatedUser;
@@ -579,7 +675,9 @@ function getProposals_() {
   const sheet = ss.getSheetByName(SHEETS.PROPOSALS);
   if (!sheet || sheet.getLastRow() <= 1) return [];
 
-  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, PROPOSAL_HEADERS.length).getValues();
+  const rows = sheet
+    .getRange(2, 1, sheet.getLastRow() - 1, PROPOSAL_HEADERS.length)
+    .getValues();
   const list = [];
 
   for (let i = 0; i < rows.length; i++) {
@@ -602,12 +700,15 @@ function createProposal_(payload) {
     id: Utilities.getUuid(),
     noReg: generateNextNoReg_(existing, tahun),
     createdAt: nowIso,
-    updatedAt: nowIso
+    updatedAt: nowIso,
   });
 
   const nextRow = sheet.getLastRow() + 1;
-  sheet.getRange(nextRow, 1, 1, PROPOSAL_HEADERS.length).setValues([proposalToRow_(proposal)]);
+  sheet
+    .getRange(nextRow, 1, 1, PROPOSAL_HEADERS.length)
+    .setValues([proposalToRow_(proposal)]);
   applyTextColumnFormats_(sheet);
+  SpreadsheetApp.flush();
   return proposal;
 }
 
@@ -623,18 +724,23 @@ function updateProposal_(payload) {
     throw new Error("Proposal dengan ID tersebut tidak ditemukan di database.");
   }
 
-  const existingRow = sheet.getRange(rowIndex, 1, 1, PROPOSAL_HEADERS.length).getValues()[0];
+  const existingRow = sheet
+    .getRange(rowIndex, 1, 1, PROPOSAL_HEADERS.length)
+    .getValues()[0];
   const existingObj = rowToProposal_(existingRow);
 
   const merged = normalizeProposalPayload_(payload, {
     id: existingObj.id,
     noReg: payload.noReg || existingObj.noReg,
     createdAt: existingObj.createdAt || new Date().toISOString(),
-    updatedAt: new Date().toISOString()
+    updatedAt: new Date().toISOString(),
   });
 
-  sheet.getRange(rowIndex, 1, 1, PROPOSAL_HEADERS.length).setValues([proposalToRow_(merged)]);
+  sheet
+    .getRange(rowIndex, 1, 1, PROPOSAL_HEADERS.length)
+    .setValues([proposalToRow_(merged)]);
   applyTextColumnFormats_(sheet);
+  SpreadsheetApp.flush();
   return merged;
 }
 
@@ -648,11 +754,19 @@ function updateStatus_(id, status, nominalDisetujui, catatanVerifikator) {
     throw new Error("Proposal tidak ditemukan.");
   }
 
-  const existingRow = sheet.getRange(rowIndex, 1, 1, PROPOSAL_HEADERS.length).getValues()[0];
+  const existingRow = sheet
+    .getRange(rowIndex, 1, 1, PROPOSAL_HEADERS.length)
+    .getValues()[0];
   const existingObj = rowToProposal_(existingRow);
 
-  existingObj.status = String(status || existingObj.status || "Menunggu Verifikasi");
-  if (nominalDisetujui !== undefined && nominalDisetujui !== null && nominalDisetujui !== "") {
+  existingObj.status = String(
+    status || existingObj.status || "Menunggu Verifikasi",
+  );
+  if (
+    nominalDisetujui !== undefined &&
+    nominalDisetujui !== null &&
+    nominalDisetujui !== ""
+  ) {
     existingObj.nominalDisetujui = Number(nominalDisetujui) || 0;
   } else if (existingObj.status !== "Disetujui" && nominalDisetujui === 0) {
     existingObj.nominalDisetujui = 0;
@@ -662,7 +776,10 @@ function updateStatus_(id, status, nominalDisetujui, catatanVerifikator) {
   }
   existingObj.updatedAt = new Date().toISOString();
 
-  sheet.getRange(rowIndex, 1, 1, PROPOSAL_HEADERS.length).setValues([proposalToRow_(existingObj)]);
+  sheet
+    .getRange(rowIndex, 1, 1, PROPOSAL_HEADERS.length)
+    .setValues([proposalToRow_(existingObj)]);
+  SpreadsheetApp.flush();
   return existingObj;
 }
 
@@ -675,6 +792,7 @@ function deleteProposal_(id) {
     throw new Error("Proposal tidak ditemukan.");
   }
   sheet.deleteRow(rowIndex);
+  SpreadsheetApp.flush();
 }
 
 function getSettings_() {
@@ -684,7 +802,8 @@ function getSettings_() {
     namaInstansi: "PEMERINTAH KABUPATEN / KOTA • BAGIAN KESEJAHTERAAN RAKYAT",
     tahunAnggaran: "2026",
     namaKoordinator: "H. Ahmad Fauzi, S.Ag., M.Si.",
-    alamatKantor: "Jl. Merdeka No. 1, Komplek Perkantoran Pemda, Telp. (021) 555-0123"
+    alamatKantor:
+      "Jl. Merdeka No. 1, Komplek Perkantoran Pemda, Telp. (021) 555-0123",
   };
 
   if (!sheet || sheet.getLastRow() <= 1) return defaults;
@@ -701,18 +820,20 @@ function getSettings_() {
 
 function saveSettings_(settingsPayload) {
   const ss = getSpreadsheet_();
-  const sheet = ss.getSheetByName(SHEETS.SETTINGS);
+  const sheet = ensureSheetWithHeaders_(ss, SHEETS.SETTINGS, ["key", "value"]);
   const current = getSettings_();
 
   const merged = {
     namaInstansi: String(settingsPayload.namaInstansi || current.namaInstansi),
-    tahunAnggaran: String(settingsPayload.tahunAnggaran || current.tahunAnggaran),
+    tahunAnggaran: String(
+      settingsPayload.tahunAnggaran || current.tahunAnggaran,
+    ),
     namaKoordinator: String(
       settingsPayload.namaKoordinator !== undefined
         ? settingsPayload.namaKoordinator
-        : current.namaKoordinator
+        : current.namaKoordinator,
     ),
-    alamatKantor: String(settingsPayload.alamatKantor || current.alamatKantor)
+    alamatKantor: String(settingsPayload.alamatKantor || current.alamatKantor),
   };
 
   const lastRow = sheet.getLastRow();
@@ -724,6 +845,7 @@ function saveSettings_(settingsPayload) {
     return [k, merged[k]];
   });
   sheet.getRange(2, 1, rows.length, 2).setNumberFormat("@").setValues(rows);
+  SpreadsheetApp.flush();
 
   return merged;
 }
@@ -734,11 +856,13 @@ function restoreData_(dataPayload) {
   const incomingProposals = Array.isArray(dataPayload.proposals)
     ? dataPayload.proposals
     : Array.isArray(dataPayload)
-    ? dataPayload
-    : null;
+      ? dataPayload
+      : null;
 
   if (!incomingProposals) {
-    throw new Error("Format file JSON backup tidak valid (harus berisi array proposals).");
+    throw new Error(
+      "Format file JSON backup tidak valid (harus berisi array proposals).",
+    );
   }
 
   const lastRow = sheet.getLastRow();
@@ -753,7 +877,7 @@ function restoreData_(dataPayload) {
         id: item.id || Utilities.getUuid(),
         noReg: item.noReg || "HBH-2026-" + pad3_(idx + 1),
         createdAt: item.createdAt || nowIso,
-        updatedAt: nowIso
+        updatedAt: nowIso,
       });
       return proposalToRow_(normalized);
     });
@@ -793,6 +917,7 @@ function ensureSheetWithHeaders_(ss, sheetName, headers) {
   let sheet = ss.getSheetByName(sheetName);
   if (!sheet) {
     sheet = ss.insertSheet(sheetName);
+    SpreadsheetApp.flush();
   }
 
   if (sheet.getLastRow() === 0) {
@@ -851,7 +976,9 @@ function pad3_(num) {
 }
 
 function normalizeProposalPayload_(p, fallback) {
-  const rabItems = Array.isArray(p.rabItems) ? p.rabItems : parseRabItems_(p.rabItemsJson);
+  const rabItems = Array.isArray(p.rabItems)
+    ? p.rabItems
+    : parseRabItems_(p.rabItemsJson);
   const computedRab = rabItems.reduce(function (sum, item) {
     return sum + (Number(item.nominal) || 0);
   }, 0);
@@ -890,7 +1017,7 @@ function normalizeProposalPayload_(p, fallback) {
     nominalDisetujui: Number(p.nominalDisetujui) || 0,
     catatanVerifikator: String(p.catatanVerifikator || ""),
     createdAt: String(fallback.createdAt || p.createdAt || ""),
-    updatedAt: String(fallback.updatedAt || p.updatedAt || "")
+    updatedAt: String(fallback.updatedAt || p.updatedAt || ""),
   };
 }
 
@@ -928,7 +1055,7 @@ function proposalToRow_(p) {
     Number(p.nominalDisetujui) || 0,
     p.catatanVerifikator || "",
     p.createdAt || "",
-    p.updatedAt || ""
+    p.updatedAt || "",
   ];
 }
 
@@ -966,7 +1093,7 @@ function rowToProposal_(row) {
     nominalDisetujui: Number(row[29]) || 0,
     catatanVerifikator: String(row[30] || ""),
     createdAt: String(row[31] || ""),
-    updatedAt: String(row[32] || "")
+    updatedAt: String(row[32] || ""),
   };
 }
 
@@ -983,14 +1110,23 @@ function parseRabItems_(val) {
 
 function toBool_(val) {
   if (typeof val === "boolean") return val;
-  const str = String(val || "").trim().toLowerCase();
+  const str = String(val || "")
+    .trim()
+    .toLowerCase();
   return str === "true" || str === "1" || str === "yes" || str === "ya";
 }
 
 function formatDateCell_(val) {
   if (!val) return "";
-  if (Object.prototype.toString.call(val) === "[object Date]" && !isNaN(val.getTime())) {
-    return Utilities.formatDate(val, Session.getScriptTimeZone() || "Asia/Jakarta", "yyyy-MM-dd");
+  if (
+    Object.prototype.toString.call(val) === "[object Date]" &&
+    !isNaN(val.getTime())
+  ) {
+    return Utilities.formatDate(
+      val,
+      Session.getScriptTimeZone() || "Asia/Jakarta",
+      "yyyy-MM-dd",
+    );
   }
   const str = String(val).trim();
   if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
@@ -1003,7 +1139,7 @@ function hashPassword_(plainText) {
   const digest = Utilities.computeDigest(
     Utilities.DigestAlgorithm.SHA_256,
     String(plainText || ""),
-    Utilities.Charset.UTF_8
+    Utilities.Charset.UTF_8,
   );
   return digest
     .map(function (byte) {
@@ -1015,6 +1151,6 @@ function hashPassword_(plainText) {
 
 function jsonResponse_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(
-    ContentService.MimeType.JSON
+    ContentService.MimeType.JSON,
   );
 }
